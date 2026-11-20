@@ -12,22 +12,29 @@ from utilits import annual, quarterly
 @dataclass(frozen=True)
 class SheetSpec:
     name: str
-    key: str
     doc: str
-    season: bool=False
 
-_SHEETS: list[SheetSpec] = [
-	SheetSpec(name='1',key='gdp_1995_2011', doc='ВВП в текущих ценах, млрд. руб, до 1998г. -трлн.руб '),
-    SheetSpec('2','gdp_2011_now','ВВП (в текущих ценах, млрд.руб.) 2011-2026гг.'),
-    SheetSpec('3','gdp_1995_2011_2008p','ВВП (в ценах 2008 г., млрд.руб.), 1995-2011гг.'),
-    SheetSpec('4','gdp_1995_2011_2008p','ВВП (в ценах 2008 г. с исключением сезонного фактора, млрд.руб.) 1995-2011гг.',season=True),
-    SheetSpec('5','gdp_2011_2015_2011p','ВВП (в ценах 2011 г., млрд.руб.) 2011-2015гг.'),
-    SheetSpec('6','gdp_2011_2016_2011p','ВВП (в ценах 2011 г. с исключением сезонного фактора, млрд.руб.) 2011-2016гг.',season=True),
-    SheetSpec('7','gdp_2011_2022_2016p','ВВП (в ценах 2016 г., млрд.руб.) 2011-2022гг.'),
-    SheetSpec('8','gdp_2011_2022_2016p','ВВП (в ценах 2016 г. с исключением сезонного фактора, млрд.руб.) 2011-2022гг.',season=True),
-    SheetSpec('9','gdp_2011_now_2021p','ВВП (в ценах 2021 г., млрд.руб.) 2011-2026гг.'),
-    SheetSpec('10','gdp_2011_now_2021p','ВВП (в ценах 2021 г. с исключением сезонного фактора, млрд.руб.) 2011-2026гг.', season=True)
-]
+_SHEETS: dict[tuple[str, bool], SheetSpec] = {
+    # Текущие цены (без сезонности)
+    ('gdp_1995_2011', False): SheetSpec('1', 'ВВП в текущих ценах, млрд. руб, до 1998г. -трлн.руб'),
+    ('gdp_2011_now', False): SheetSpec('2', 'ВВП (в текущих ценах, млрд.руб.) 2011-2026гг.'),
+    
+    # Цены 2008 года
+    ('gdp_1995_2011_2008p', False): SheetSpec('3', 'ВВП (в ценах 2008 г., млрд.руб.), 1995-2011гг.'),
+    ('gdp_1995_2011_2008p', True):  SheetSpec('4', 'ВВП (в ценах 2008 г. с искл. сезонного фактора), 1995-2011гг.'),
+    
+    # Цены 2011 года
+    ('gdp_2011_2015_2011p', False): SheetSpec('5', 'ВВП (в ценах 2011 г., млрд.руб.) 2011-2015гг.'),
+    ('gdp_2011_2016_2011p', True):  SheetSpec('6', 'ВВП (в ценах 2011 г. с искл. сезонного фактора) 2011-2016гг.'),
+    
+    # Цены 2016 года
+    ('gdp_2011_2022_2016p', False): SheetSpec('7', 'ВВП (в ценах 2016 г., млрд.руб.) 2011-2022гг.'),
+    ('gdp_2011_2022_2016p', True):  SheetSpec('8', 'ВВП (в ценах 2016 г. с искл. сезонного фактора) 2011-2022гг.'),
+    
+    # Цены 2021 года
+    ('gdp_2011_now_2021p', False): SheetSpec('9', 'ВВП (в ценах 2021 г., млрд.руб.) 2011-2026гг.'),
+    ('gdp_2011_now_2021p', True):  SheetSpec('10', 'ВВП (в ценах 2021 г. с искл. сезонного фактора) 2011-2026гг.'),
+}
 
 GdpKey = Literal[
     'gdp_1995_2011', 
@@ -37,29 +44,51 @@ GdpKey = Literal[
     'gdp_2011_2016_2011p',
     'gdp_2011_2022_2016p',
     'gdp_2011_now_2021p'
-    ]
+]
+
 Freq = Literal["quarterly", "annual"]
 
 
 class GDP(RosstatWorkbook):
     URL = "https://rosstat.gov.ru/storage/mediabank/VVP_kvartal_s-1995-2026.xlsx"
-    
-    def _find(self, key:str, season: bool):
-        for spec in _SHEETS:
-            if spec.key == key or spec.season == season:
-                return spec
-        raise KeyError(f"Нет листа с ключом {key!r}")
 
     @cache  # noqa: B019
-    def get(self, key:GdpKey, freq: Freq = 'quarterly'):
-        """Данные по листу: quarterly — квартальные, annual — годовые."""
-        spec = self._find(key,season=True)
+    def get(self, key:GdpKey, freq: Freq = 'quarterly', season: bool = False):
+        """
+        Данные по листу. 
+        key: название показателя
+        freq: 'quarterly' или 'annual'
+        season: True, если нужны данные с исключением сезонного фактора
+        """
+
+        try:
+            spec = _SHEETS[(key, season)]
+        except KeyError:
+            raise KeyError(f"Нет данных с ключом {key!r} и сезонностью season={season}")
 
         df_quarterly = quarterly(self.sheets[spec.name].copy())
-        if freq =="annual":
+        
+        if freq == "annual":
             return annual(df_quarterly)
-        return df_quarterly
+        return df_quarterly 
 
     def available_sheets(self) -> pd.DataFrame:
-        """Возвращает таблицу со списком всех доступных данных и их описанием."""
-        return pd.DataFrame([s.__dict__ for s in _SHEETS]).rename(columns={"name": "Лист", "key": "Ключ", "doc": "Описание"})
+        """Возвращает таблицу со списком всех доступных данных."""
+        data = []
+        for (key, season), spec in _SHEETS.items():
+            data.append({
+                "Ключ (key)": key,
+                "Сезонность (season)": season,
+                "Лист": spec.name,
+                "Описание": spec.doc
+            })
+        return pd.DataFrame(data)    
+
+if __name__ == "__main__":
+    # Сюда попадаем ТОЛЬКО при прямом запуске файла
+    gdp = GDP()
+    print(gdp.available_sheets())
+    print(gdp.get("gdp_2011_now_2021p", season=True))
+    print(gdp.get('gdp_2011_now'))
+    print(gdp.get('gdp_2011_now',freq='annual'))
+    gdp.get()
