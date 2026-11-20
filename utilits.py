@@ -1,0 +1,18 @@
+import pandas as pd
+
+
+def quarterly(df) -> pd.DataFrame: 
+    df.columns = df.iloc[1]
+    df = df.iloc[2:].T
+    df.index.name = 'Год'
+    df = df.reset_index()
+    df = df.iloc[:,:3].copy()
+    df.columns = ["Год", "Квартал", "ВВП"]
+    df["Год"] = df["Год"].astype(str).str.extract(r"(\d{4})")[0] 
+    df["Год"] = df["Год"].ffill().astype(int)
+    df['ВВП'] = df['ВВП'].astype(float)
+    return df
+
+def annual(df) -> pd.DataFrame:
+    df = df.groupby("Год", as_index=False)["ВВП"].sum()
+    return df
