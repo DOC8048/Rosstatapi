@@ -1,6 +1,5 @@
 
 from dataclasses import dataclass
-from functools import cache
 from typing import Literal
 
 import pandas as pd
@@ -52,8 +51,12 @@ Freq = Literal["quarterly", "annual"]
 class GDP(RosstatWorkbook):
     URL = "https://rosstat.gov.ru/storage/mediabank/VVP_kvartal_s-1995-2026.xlsx"
 
-    @cache  # noqa: B019
-    def get(self, key:GdpKey, freq: Freq = 'quarterly', season: bool = False):
+    def __init__(self, url: str | None = None):
+        super().__init__(url)
+        # 1. Создаем пустой словарь для кеша при создании объекта
+        self._get_cache: dict[tuple[str, str, bool], pd.DataFrame] = {}
+
+    def get(self, key:GdpKey, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
         """
         Данные по листу. 
         key: название показателя
@@ -61,16 +64,24 @@ class GDP(RosstatWorkbook):
         season: True, если нужны данные с исключением сезонного фактора
         """
 
-        try:
-            spec = _SHEETS[(key, season)]
-        except KeyError:
-            raise KeyError(f"Нет данных с ключом {key!r} и сезонностью season={season}")
+        cache_key = (key, freq, season)
 
-        df_quarterly = quarterly(self.sheets[spec.name].copy())
+        if cache_key not in self._get_cache:
+            try:
+                spec = _SHEETS[(key, season)]
+            except KeyError:
+                raise KeyError(f"Нет данных с ключом {key!r} и сезонностью season={season}")
+
+            df_quarterly = quarterly(self.sheets[spec.name].copy())
+            
+            if freq == "annual":
+                result =  annual(df_quarterly)
+            else:
+                result = df_quarterly 
+
+            self._get_cache[cache_key] = result
+        return self._get_cache[cache_key]
         
-        if freq == "annual":
-            return annual(df_quarterly)
-        return df_quarterly 
 
     def available_sheets(self) -> pd.DataFrame:
         """Возвращает таблицу со списком всех доступных данных."""
@@ -87,8 +98,5 @@ class GDP(RosstatWorkbook):
 if __name__ == "__main__":
     # Сюда попадаем ТОЛЬКО при прямом запуске файла
     gdp = GDP()
-    print(gdp.available_sheets())
-    print(gdp.get("gdp_2011_now_2021p", season=True))
-    print(gdp.get('gdp_2011_now'))
-    print(gdp.get('gdp_2011_now',freq='annual'))
-    gdp.get()
+    print(gdp.get(key='gdp_2011_now',freq='annual'))
+    print(gdp.get(key='gdp_2011_2016_2011p',freq='quarterly',season=True))
