@@ -58,7 +58,6 @@ def fetch_xlsx(
                 etag = meta.get('etag')
                 if etag:
                     resp = requests.get(url, headers={**(headers or _HEADERS), "If-None-Match": etag}, timeout=timeout,verify=False)
-                    print(resp.status_code)
                     if resp.status_code == 200:          # обновилось — перезаписываем кеш
                        _save(resp, path, meta_path) 
                     elif resp.status_code != 304:        # не 200 и не 304 — что-то сломалось
@@ -93,4 +92,3 @@ class RosstatWorkbook:
             self._sheets = fetch_xlsx(url= self.url,sheet_name=None)   # pyright: ignore[reportAttributeAccessIssue]
         return self._sheets # type: ignore
 
-gg = fetch_xlsx(url="https://rosstat.gov.ru/storage/mediabank/VVP_kvartal_s-1995-2026.xlsx")
