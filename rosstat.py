@@ -1,6 +1,5 @@
-
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, overload
 
 import pandas as pd
 
@@ -12,6 +11,7 @@ from utilits import annual, quarterly
 class SheetSpec:
     name: str
     doc: str
+    can_aggregate: bool = True
 
 _SHEETS: dict[tuple[str, bool], SheetSpec] = {
     # Текущие цены (без сезонности)
@@ -35,27 +35,29 @@ _SHEETS: dict[tuple[str, bool], SheetSpec] = {
     ('gdp_2011_now_2021p', True):  SheetSpec('10', 'ВВП (в ценах 2021 г. с искл. сезонного фактора) 2011-2026гг.'),
 
     # Индексы физического обьема ВВП
-    ('index_physical_gdp_1996_2011', False): SheetSpec('11','Индексы физического объема валового внутреннего продукта (в процентах к соответствующему кварталу предыдущего года) 1996-2011гг.'),
-    ('index_physical_gdp_2012_now', False): SheetSpec('12','Индексы физического объема валового внутреннего продукта (в процентах к соответствующему кварталу предыдущего года) 2012-2026гг.'),
+    ('index_physical_gdp_1996_2011', False): SheetSpec('11','Индексы физического объема валового внутреннего продукта (в процентах к соответствующему кварталу предыдущего года) 1996-2011гг.', can_aggregate=False),
+    ('index_physical_gdp_2012_now', False): SheetSpec('12','Индексы физического объема валового внутреннего продукта (в процентах к соответствующему кварталу предыдущего года) 2012-2026гг.',can_aggregate=False),
 
     # Дефляторы
-    ('deflator_gdp_1996_2011', False): SheetSpec('13','Индексы - дефляторы валового внутреннего продукта (в процентах к предыдущему году) 1996-2011гг.'),
-    ('deflator_gdp_2012_now', False): SheetSpec('14','Индексы - дефляторы валового внутреннего продукта (в процентах к предыдущему году) 2012-2026гг.'),
+    ('deflator_gdp_1996_2011', False): SheetSpec('13','Индексы - дефляторы валового внутреннего продукта (в процентах к предыдущему году) 1996-2011гг.',can_aggregate=False),
+    ('deflator_gdp_2012_now', False): SheetSpec('14','Индексы - дефляторы валового внутреннего продукта (в процентах к предыдущему году) 2012-2026гг.',can_aggregate=False),
 }
 
-GdpKey = Literal[
+IndexKey = Literal[
+    'index_physical_gdp_1996_2011',
+    'index_physical_gdp_2012_now',
+    'deflator_gdp_1996_2011',
+    'deflator_gdp_2012_now']
+RegularKey = Literal[
     'gdp_1995_2011', 
     'gdp_2011_now', 
     'gdp_1995_2011_2008p',
     'gdp_2011_2015_2011p',
     'gdp_2011_2016_2011p',
     'gdp_2011_2022_2016p',
-    'gdp_2011_now_2021p',
-    'index_physical_gdp_1996_2011',
-    'index_physical_gdp_2012_now',
-    'deflator_gdp_1996_2011',
-    'deflator_gdp_2012_now'
+    'gdp_2011_now_2021p', 
 ]
+GdpKey = IndexKey | RegularKey
 
 Freq = Literal["quarterly", "annual"]
 
@@ -68,6 +70,14 @@ class GDP(RosstatWorkbook):
         # 1. Создаем пустой словарь для кеша при создании объекта
         self._get_cache: dict[tuple[str, str, bool], pd.DataFrame] = {}
 
+    @overload
+    def get(self,*, key: IndexKey) -> pd.DataFrame:
+        ...
+    
+    @overload
+    def get(self, key: RegularKey,*, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
+        ...
+    
     def get(self, key:GdpKey, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
         """
         Данные по листу. 
@@ -75,22 +85,28 @@ class GDP(RosstatWorkbook):
         freq: 'quarterly' или 'annual'
         season: True, если нужны данные с исключением сезонного фактора
         """
+        try:
+            spec = _SHEETS[(key, season)]
+        except KeyError:
+            raise KeyError(f"Нет данных с ключом {key!r} и сезонностью season={season}")
 
+        if spec.can_aggregate == False:
+            freq = 'quarterly'
         cache_key = (key, freq, season)
 
         if cache_key not in self._get_cache:
-            try:
-                spec = _SHEETS[(key, season)]
-            except KeyError:
-                raise KeyError(f"Нет данных с ключом {key!r} и сезонностью season={season}")
-
             df_quarterly = quarterly(self.sheets[spec.name].copy())
+
+            if key.startswith('index_'):
+                df_quarterly = df_quarterly.rename(columns={'ВВП': 'Индекс физ. объема'})
+
+            if key.startswith('deflator_'):
+                df_quarterly = df_quarterly.rename(columns={'ВВП': 'Индексы дефлятора ВВП'})
             
             if freq == "annual":
                 result =  annual(df_quarterly)
             else:
                 result = df_quarterly 
-
             self._get_cache[cache_key] = result
         return self._get_cache[cache_key]
         
@@ -108,7 +124,6 @@ class GDP(RosstatWorkbook):
         return pd.DataFrame(data)    
 
 if __name__ == "__main__":
-    # Сюда попадаем ТОЛЬКО при прямом запуске файла
     gdp = GDP()
     print(gdp.get(key='gdp_2011_now',freq='annual'))
     print(gdp.get(key='gdp_2011_2016_2011p',freq='quarterly',season=True))
