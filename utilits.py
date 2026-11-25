@@ -1,3 +1,5 @@
+import re
+
 import pandas as pd
 
 
@@ -11,6 +13,7 @@ def quarterly(df) -> pd.DataFrame:
     df["Год"] = df["Год"].astype(str).str.extract(r"(\d{4})")[0] 
     df["Год"] = df["Год"].ffill().astype(int)
     df['ВВП'] = df['ВВП'].astype(float)
+    df['Квартал'] = df['Квартал'].str.extract(r'([IVX]+\s+квартал)', flags=re.IGNORECASE, expand=False)
     return df
 
 def annual(df) -> pd.DataFrame:
