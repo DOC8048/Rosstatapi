@@ -35,12 +35,12 @@ _SHEETS: dict[tuple[str, bool], SheetSpec] = {
     ('gdp_2011_now_2021p', True):  SheetSpec('10', 'ВВП (в ценах 2021 г. с искл. сезонного фактора) 2011-2026гг.'),
 
     # Индексы физического обьема ВВП
-    ('index_physical_gdp_1996_2011', False): SheetSpec('11','Индексы физического объема валового внутреннего продукта (в процентах к соответствующему кварталу предыдущего года) 1996-2011гг.', can_aggregate=False),
-    ('index_physical_gdp_2012_now', False): SheetSpec('12','Индексы физического объема валового внутреннего продукта (в процентах к соответствующему кварталу предыдущего года) 2012-2026гг.',can_aggregate=False),
+    ('index_physical_gdp_1996_2011', False): SheetSpec('11','Индекс физ. объема ВВП (в процентах к соответствующему кварталу предыдущего года) 1996-2011гг.', can_aggregate=False),
+    ('index_physical_gdp_2012_now', False): SheetSpec('12','Индекс физ. объема ВВП (в процентах к соответствующему кварталу предыдущего года) 2012-2026гг.',can_aggregate=False),
 
     # Дефляторы
-    ('deflator_gdp_1996_2011', False): SheetSpec('13','Индексы - дефляторы валового внутреннего продукта (в процентах к предыдущему году) 1996-2011гг.',can_aggregate=False),
-    ('deflator_gdp_2012_now', False): SheetSpec('14','Индексы - дефляторы валового внутреннего продукта (в процентах к предыдущему году) 2012-2026гг.',can_aggregate=False),
+    ('deflator_gdp_1996_2011', False): SheetSpec('13','Индексы дефлятора ВВП (в процентах к предыдущему году) 1996-2011гг.',can_aggregate=False),
+    ('deflator_gdp_2012_now', False): SheetSpec('14','Индексы дефлятора ВВП (в процентах к предыдущему году) 2012-2026гг.',can_aggregate=False),
 }
 
 IndexKey = Literal[
@@ -95,16 +95,10 @@ class GDP(RosstatWorkbook):
         cache_key = (key, freq, season)
 
         if cache_key not in self._get_cache:
-            df_quarterly = quarterly(self.sheets[spec.name].copy())
-
-            if key.startswith('index_'):
-                df_quarterly = df_quarterly.rename(columns={'ВВП': 'Индекс физ. объема'})
-
-            if key.startswith('deflator_'):
-                df_quarterly = df_quarterly.rename(columns={'ВВП': 'Индексы дефлятора ВВП'})
+            df_quarterly = quarterly(df=self.sheets[spec.name].copy(),name_gdp=spec.doc)
             
             if freq == "annual":
-                result =  annual(df_quarterly)
+                result =  annual(df=df_quarterly,name_gdp=spec.doc)
             else:
                 result = df_quarterly 
             self._get_cache[cache_key] = result
