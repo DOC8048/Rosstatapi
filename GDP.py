@@ -4,7 +4,7 @@ from typing import Literal, overload
 import pandas as pd
 
 from sourse import RosstatWorkbook
-from utilits import annual, quarterly
+from utilits import RosstatFrame, annual, auto_columns
 
 
 @dataclass(frozen=True)
@@ -13,7 +13,7 @@ class SheetSpec:
     doc: str
     can_aggregate: bool = True
 
-_SHEETS: dict[tuple[str, bool], SheetSpec] = {
+_SHEETS_GDP: dict[tuple[str, bool], SheetSpec] = {
     # Текущие цены (без сезонности)
     ('gdp_1995_2011', False): SheetSpec('1', 'ВВП в текущих ценах, млрд. руб, до 1998г. -трлн.руб'),
     ('gdp_2011_now', False): SheetSpec('2', 'ВВП (в текущих ценах, млрд.руб.) 2011-2026гг.'),
@@ -47,7 +47,8 @@ IndexKey = Literal[
     'index_physical_gdp_1996_2011',
     'index_physical_gdp_2012_now',
     'deflator_gdp_1996_2011',
-    'deflator_gdp_2012_now']
+    'deflator_gdp_2012_now',
+    ]
 RegularKey = Literal[
     'gdp_1995_2011', 
     'gdp_2011_now', 
@@ -56,10 +57,12 @@ RegularKey = Literal[
     'gdp_2011_2016_2011p',
     'gdp_2011_2022_2016p',
     'gdp_2011_now_2021p', 
+
 ]
 GdpKey = IndexKey | RegularKey
 
 Freq = Literal["quarterly", "annual"]
+
 
 
 class GDP(RosstatWorkbook):
@@ -71,14 +74,14 @@ class GDP(RosstatWorkbook):
         self._get_cache: dict[tuple[str, str, bool], pd.DataFrame] = {}
 
     @overload
-    def get(self,*, key: IndexKey) -> pd.DataFrame:
+    def get(self, *, key: IndexKey) -> pd.DataFrame:
         ...
     
     @overload
-    def get(self, key: RegularKey,*, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
+    def get(self, key: RegularKey, *, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
         ...
     
-    def get(self, key:GdpKey, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
+    def get(self, key:GdpKey, *, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
         """
         Данные по листу. 
         key: название показателя
@@ -86,7 +89,7 @@ class GDP(RosstatWorkbook):
         season: True, если нужны данные с исключением сезонного фактора
         """
         try:
-            spec = _SHEETS[(key, season)]
+            spec = _SHEETS_GDP[(key, season)]
         except KeyError:
             raise KeyError(f"Нет данных с ключом {key!r} и сезонностью season={season}")
 
@@ -95,20 +98,23 @@ class GDP(RosstatWorkbook):
         cache_key = (key, freq, season)
 
         if cache_key not in self._get_cache:
-            df_quarterly = quarterly(df=self.sheets[spec.name].copy(),name_gdp=spec.doc)
+            df_quarterly = auto_columns(df=self.sheets[spec.name].copy(),name=key)
             
             if freq == "annual":
-                result =  annual(df=df_quarterly,name_gdp=spec.doc)
+                result =  annual(df=df_quarterly,name=key)
             else:
                 result = df_quarterly 
-            self._get_cache[cache_key] = result
+
+            frame = RosstatFrame(result)
+            frame.attrs['rename'] = {key: spec.doc}
+            self._get_cache[cache_key] = frame
         return self._get_cache[cache_key]
         
 
     def available_sheets(self) -> pd.DataFrame:
         """Возвращает таблицу со списком всех доступных данных."""
         data = []
-        for (key, season), spec in _SHEETS.items():
+        for (key, season), spec in _SHEETS_GDP.items():
             data.append({
                 "Ключ (key)": key,
                 "Сезонность (season)": season,
@@ -116,6 +122,52 @@ class GDP(RosstatWorkbook):
                 "Описание": spec.doc
             })
         return pd.DataFrame(data)    
+
+
+_SHEETS_per_capita = {
+    'gdp_per_capite_1995_2011': SheetSpec('1','ВВП на душу наседения в текущих ценах, млрд. руб, до 1998г. -трлн.руб'),
+    'gdp_per_capite_2011_2024': SheetSpec('2','ВВП на душу населения (в текущих ценах, млрд.руб.) 2011-2024гг.'),
+
+    'index_physical_gdp_per_capite_1995_2011': SheetSpec('3','Индексы физ. объема ВВП на душу населения (в процентах к предыдущему году) 1995-2011 гг.'),
+    'index_physical_gdp_per_capite_2012_2024': SheetSpec('4','Индексы физ. объема ВВП на душу населения (в процентах к предыдущему году) 2012-2024 гг.')
+}
+
+PerCapitaKey = Literal[
+    'gdp_per_capite_1995_2011',
+    'gdp_per_capite_2011_2024',
+    'index_physical_gdp_per_capite_1995_2011',
+    'index_physical_gdp_per_capite_2012_2024',
+]
+
+class GDP_per_capita(RosstatWorkbook):
+    URL = r'https://rosstat.gov.ru/storage/mediabank/VVP_na_dushu_s1995-2024.xlsx'
+    def __init__(self, url: str | None = None):
+        super().__init__(url)
+        # 1. Создаем пустой словарь для кеша при создании объекта
+        self._get_cache: dict[str, pd.DataFrame] = {}
+    def get(self,key:PerCapitaKey):
+        try:
+            spec = _SHEETS_per_capita[key]
+        except KeyError:
+            raise KeyError(f"Нет данных с ключом {key!r} ")
+        cache_key = key
+        if cache_key not in self._get_cache:
+            df = auto_columns(df=self.sheets[spec.name].copy(),name=key)
+            frame = RosstatFrame(df)
+            self._get_cache[cache_key] = frame
+            frame.attrs['rename'] = {key: spec.doc}
+        return self._get_cache[cache_key]
+
+    def available_sheets(self) -> pd.DataFrame:
+        """Возвращает таблицу со списком всех доступных данных."""
+        data = []
+        for (key), spec in _SHEETS_per_capita.items():
+            data.append({
+                "Ключ (key)": key,
+                "Лист": spec.name,
+                "Описание": spec.doc
+            })
+        return pd.DataFrame(data) 
 
 if __name__ == "__main__":
     gdp = GDP()
