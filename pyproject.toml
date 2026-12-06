@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "rosstat-api"
+version = "0.1.0"
+description = "Библиотека для удобной работы с данными Росстата"
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.0.0",
+    "requests>=2.31.0",
+    "openpyxl>=3.1.0",
+    "urllib3>=2.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["rosstat*"]
