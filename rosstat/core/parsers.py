@@ -44,10 +44,12 @@ def auto_columns(df: pd.DataFrame, name: str | None=None) -> pd.DataFrame:
     if quarter_col is None:
         df = df[[year_col,value_col]].copy()
         df.columns = ['Год',name]
+        df[name] = df[name].round(2)
         df["Год"] = df["Год"].astype(str).str.extract(r"(\d{4})")[0] 
     else:
         df = df[[year_col, quarter_col, value_col]].copy()
         df.columns = ["Год", "Квартал", name]
+        df[name] = df[name].round(2)
         df["Год"] = df["Год"].astype(str).str.extract(r"(\d{4})")[0] 
         df["Год"] = df["Год"].ffill()
     df = df.dropna().reset_index(drop=True)
@@ -58,12 +60,3 @@ def auto_columns(df: pd.DataFrame, name: str | None=None) -> pd.DataFrame:
 def annual(df, name) -> pd.DataFrame:
     df = df.groupby("Год", as_index=False)[name].sum().copy()
     return df
-
-class RosstatFrame(pd.DataFrame):
-    """DataFrame с человеческой выгрузкой: знает, как назвать колонки в файле."""
-    @property
-    def _constructor (self):
-        return RosstatFrame
-    def to_excel(self, path: str, **kwargs) -> None:  # type: ignore
-        rename_map = self.attrs.get("rename", {})
-        pd.DataFrame(self).rename(columns=rename_map).to_excel(path,index=False,**kwargs)
