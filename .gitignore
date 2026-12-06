@@ -1,4 +1,5 @@
 .vscode
-pyproject.toml
 *\__pycache__
 *.ipynb
+*.xlsx
+*\rosstat_api.egg-info
