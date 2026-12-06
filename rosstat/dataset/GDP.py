@@ -1,46 +1,48 @@
-from dataclasses import dataclass
+from dataclasses import dataclass  # noqa: N999
+from functools import cached_property
 from typing import Literal, overload
 
 import pandas as pd
 
-from sourse import RosstatWorkbook
-from utilits import RosstatFrame, annual, auto_columns
+from ..core.frame import RosstatFrame
+from ..core.parsers import annual, auto_columns
+from ..core.sourse import RosstatWorkbook
 
 
 @dataclass(frozen=True)
 class SheetSpec:
-    name: str
+    index: int
     doc: str
     can_aggregate: bool = True
 
 _SHEETS_GDP: dict[tuple[str, bool], SheetSpec] = {
     # Текущие цены (без сезонности)
-    ('gdp_1995_2011', False): SheetSpec('1', 'ВВП в текущих ценах, млрд. руб, до 1998г. -трлн.руб'),
-    ('gdp_2011_now', False): SheetSpec('2', 'ВВП (в текущих ценах, млрд.руб.) 2011-2026гг.'),
+    ('gdp_1995_2011', False): SheetSpec(1, 'ВВП в текущих ценах, млрд. руб, до 1998г. -трлн.руб'),
+    ('gdp_2011_now', False): SheetSpec(2, 'ВВП (в текущих ценах, млрд.руб.) 2011-2026гг.'),
     
     # Цены 2008 года
-    ('gdp_1995_2011_2008p', False): SheetSpec('3', 'ВВП (в ценах 2008 г., млрд.руб.), 1995-2011гг.'),
-    ('gdp_1995_2011_2008p', True):  SheetSpec('4', 'ВВП (в ценах 2008 г. с искл. сезонного фактора), 1995-2011гг.'),
+    ('gdp_1995_2011_2008p', False): SheetSpec(3, 'ВВП (в ценах 2008 г., млрд.руб.), 1995-2011гг.'),
+    ('gdp_1995_2011_2008p', True):  SheetSpec(4, 'ВВП (в ценах 2008 г. с искл. сезонного фактора), 1995-2011гг.'),
     
     # Цены 2011 года
-    ('gdp_2011_2015_2011p', False): SheetSpec('5', 'ВВП (в ценах 2011 г., млрд.руб.) 2011-2015гг.'),
-    ('gdp_2011_2016_2011p', True):  SheetSpec('6', 'ВВП (в ценах 2011 г. с искл. сезонного фактора) 2011-2016гг.'),
+    ('gdp_2011_2015_2011p', False): SheetSpec(5, 'ВВП (в ценах 2011 г., млрд.руб.) 2011-2015гг.'),
+    ('gdp_2011_2016_2011p', True):  SheetSpec(6, 'ВВП (в ценах 2011 г. с искл. сезонного фактора) 2011-2016гг.'),
     
     # Цены 2016 года
-    ('gdp_2011_2022_2016p', False): SheetSpec('7', 'ВВП (в ценах 2016 г., млрд.руб.) 2011-2022гг.'),
-    ('gdp_2011_2022_2016p', True):  SheetSpec('8', 'ВВП (в ценах 2016 г. с искл. сезонного фактора) 2011-2022гг.'),
+    ('gdp_2011_2022_2016p', False): SheetSpec(7, 'ВВП (в ценах 2016 г., млрд.руб.) 2011-2022гг.'),
+    ('gdp_2011_2022_2016p', True):  SheetSpec(8, 'ВВП (в ценах 2016 г. с искл. сезонного фактора) 2011-2022гг.'),
     
     # Цены 2021 года
-    ('gdp_2011_now_2021p', False): SheetSpec('9', 'ВВП (в ценах 2021 г., млрд.руб.) 2011-2026гг.'),
-    ('gdp_2011_now_2021p', True):  SheetSpec('10', 'ВВП (в ценах 2021 г. с искл. сезонного фактора) 2011-2026гг.'),
+    ('gdp_2011_now_2021p', False): SheetSpec(9, 'ВВП (в ценах 2021 г., млрд.руб.) 2011-2026гг.'),
+    ('gdp_2011_now_2021p', True):  SheetSpec(10, 'ВВП (в ценах 2021 г. с искл. сезонного фактора) 2011-2026гг.'),
 
     # Индексы физического обьема ВВП
-    ('index_physical_gdp_1996_2011', False): SheetSpec('11','Индекс физ. объема ВВП (в процентах к соответствующему кварталу предыдущего года) 1996-2011гг.', can_aggregate=False),
-    ('index_physical_gdp_2012_now', False): SheetSpec('12','Индекс физ. объема ВВП (в процентах к соответствующему кварталу предыдущего года) 2012-2026гг.',can_aggregate=False),
+    ('index_physical_gdp_1996_2011', False): SheetSpec(11,'Индекс физ. объема ВВП (в процентах к соответствующему кварталу предыдущего года) 1996-2011гг.', can_aggregate=False),
+    ('index_physical_gdp_2012_now', False): SheetSpec(12,'Индекс физ. объема ВВП (в процентах к соответствующему кварталу предыдущего года) 2012-2026гг.',can_aggregate=False),
 
     # Дефляторы
-    ('deflator_gdp_1996_2011', False): SheetSpec('13','Индексы дефлятора ВВП (в процентах к предыдущему году) 1996-2011гг.',can_aggregate=False),
-    ('deflator_gdp_2012_now', False): SheetSpec('14','Индексы дефлятора ВВП (в процентах к предыдущему году) 2012-2026гг.',can_aggregate=False),
+    ('deflator_gdp_1996_2011', False): SheetSpec(13,'Индексы дефлятора ВВП (в процентах к предыдущему году) 1996-2011гг.',can_aggregate=False),
+    ('deflator_gdp_2012_now', False): SheetSpec(14,'Индексы дефлятора ВВП (в процентах к предыдущему году) 2012-2026гг.',can_aggregate=False),
 }
 
 IndexKey = Literal[
@@ -72,7 +74,6 @@ class GDP(RosstatWorkbook):
         super().__init__(url)
         # 1. Создаем пустой словарь для кеша при создании объекта
         self._get_cache: dict[tuple[str, str, bool], pd.DataFrame] = {}
-
     @overload
     def get(self, *, key: IndexKey) -> pd.DataFrame:
         ...
@@ -80,7 +81,13 @@ class GDP(RosstatWorkbook):
     @overload
     def get(self, key: RegularKey, *, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
         ...
+        
+    @cached_property
+    def _index_sheets(self)-> dict[int, pd.DataFrame]:
+        '''Переименовываем под индекс'''
+        return {i: df for i, df in enumerate(self.sheets.values())}
     
+
     def get(self, key:GdpKey, *, freq: Freq = 'quarterly', season: bool = False) -> pd.DataFrame:
         """
         Данные по листу. 
@@ -98,7 +105,7 @@ class GDP(RosstatWorkbook):
         cache_key = (key, freq, season)
 
         if cache_key not in self._get_cache:
-            df_quarterly = auto_columns(df=self.sheets[spec.name].copy(),name=key)
+            df_quarterly = auto_columns(df=self._index_sheets[spec.index].copy(),name=key)
             
             if freq == "annual":
                 result =  annual(df=df_quarterly,name=key)
@@ -118,18 +125,18 @@ class GDP(RosstatWorkbook):
             data.append({
                 "Ключ (key)": key,
                 "Сезонность (season)": season,
-                "Лист": spec.name,
+                "Лист": spec.index,
                 "Описание": spec.doc
             })
         return pd.DataFrame(data)    
 
 
 _SHEETS_per_capita = {
-    'gdp_per_capite_1995_2011': SheetSpec('1','ВВП на душу наседения в текущих ценах, млрд. руб, до 1998г. -трлн.руб'),
-    'gdp_per_capite_2011_2024': SheetSpec('2','ВВП на душу населения (в текущих ценах, млрд.руб.) 2011-2024гг.'),
+    'gdp_per_capite_1995_2011': SheetSpec(1,'ВВП на душу наседения в текущих ценах, млрд. руб, до 1998г. -трлн.руб'),
+    'gdp_per_capite_2011_2024': SheetSpec(2,'ВВП на душу населения (в текущих ценах, млрд.руб.) 2011-2024гг.'),
 
-    'index_physical_gdp_per_capite_1995_2011': SheetSpec('3','Индексы физ. объема ВВП на душу населения (в процентах к предыдущему году) 1995-2011 гг.'),
-    'index_physical_gdp_per_capite_2012_2024': SheetSpec('4','Индексы физ. объема ВВП на душу населения (в процентах к предыдущему году) 2012-2024 гг.')
+    'index_physical_gdp_per_capite_1995_2011': SheetSpec(3,'Индексы физ. объема ВВП на душу населения (в процентах к предыдущему году) 1995-2011 гг.'),
+    'index_physical_gdp_per_capite_2012_2024': SheetSpec(4,'Индексы физ. объема ВВП на душу населения (в процентах к предыдущему году) 2012-2024 гг.')
 }
 
 PerCapitaKey = Literal[
@@ -145,6 +152,12 @@ class GDP_per_capita(RosstatWorkbook):
         super().__init__(url)
         # 1. Создаем пустой словарь для кеша при создании объекта
         self._get_cache: dict[str, pd.DataFrame] = {}
+        
+    @cached_property
+    def _index_sheets(self)-> dict[int, pd.DataFrame]:
+        '''Переименовываем под индекс'''
+        return {i: df for i, df in enumerate(self.sheets.values())}
+    
     def get(self,key:PerCapitaKey):
         try:
             spec = _SHEETS_per_capita[key]
@@ -152,7 +165,7 @@ class GDP_per_capita(RosstatWorkbook):
             raise KeyError(f"Нет данных с ключом {key!r} ")
         cache_key = key
         if cache_key not in self._get_cache:
-            df = auto_columns(df=self.sheets[spec.name].copy(),name=key)
+            df = auto_columns(df=self._index_sheets[spec.index].copy(),name=key)
             frame = RosstatFrame(df)
             self._get_cache[cache_key] = frame
             frame.attrs['rename'] = {key: spec.doc}
@@ -164,7 +177,7 @@ class GDP_per_capita(RosstatWorkbook):
         for (key), spec in _SHEETS_per_capita.items():
             data.append({
                 "Ключ (key)": key,
-                "Лист": spec.name,
+                "Лист": spec.index,
                 "Описание": spec.doc
             })
         return pd.DataFrame(data) 
